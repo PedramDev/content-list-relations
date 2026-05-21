@@ -1,6 +1,6 @@
 <?php
 /**
- * Elementor related posts query integration.
+ * Elementor and Element Pack related posts query integration.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -13,29 +13,50 @@ if ( ! defined( 'ABSPATH' ) ) {
 class CLR_Elementor_Related_Query {
 
 	/**
-	 * Register Elementor custom query hook.
+	 * Register custom query hooks.
 	 *
-	 * Elementor Query ID:
+	 * Query ID:
 	 * clr_related_posts
 	 *
 	 * @return void
 	 */
 	public static function init(): void {
-		add_action( 'elementor/query/clr_related_posts', array( __CLASS__, 'query_related_posts' ) );
+		/*
+		* Elementor Pro native widgets:
+		* Posts, Portfolio, Loop Grid, Loop Carousel.
+		*/
+		add_action(
+			'elementor/query/clr_related_posts',
+			array( __CLASS__, 'query_related_posts' ),
+			10,
+			2
+		);
+
+		/*
+		* BdThemes Element Pack widgets:
+		* bdt-carousel, bdt-post-grid, bdt-post-slider, etc.
+		*/
+		add_action(
+			'element_pack/query/clr_related_posts',
+			array( __CLASS__, 'query_related_posts' ),
+			10,
+			2
+		);
 	}
 
 	/**
-	 * Modify Elementor query to show posts/CPTs related to the current post.
+	 * Modify query to show posts/CPTs related to the current post.
 	 *
-	 * Related means:
-	 * - Current post has one or more selected CLR items.
-	 * - Other posts have at least one of the same CLR items.
-	 *
-	 * @param WP_Query $query Elementor WP_Query instance.
+	 * @param WP_Query $query  Query instance.
+	 * @param mixed    $widget Widget instance, if provided.
 	 * @return void
 	 */
-	public static function query_related_posts( WP_Query $query ): void {
+	public static function query_related_posts( WP_Query $query, $widget = null ): void {
 		$current_post_id = self::get_current_post_id();
+
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			error_log( 'CLR related query fired. Current post ID: ' . $current_post_id );
+		}
 
 		if ( $current_post_id <= 0 ) {
 			self::force_empty_query( $query );
@@ -44,15 +65,13 @@ class CLR_Elementor_Related_Query {
 
 		$item_ids = CLR_DB::get_item_ids_for_post( $current_post_id );
 
-		/**
-		 * Filter item IDs used to find related posts.
-		 *
-		 * @param array<int, int> $item_ids Current post item IDs.
-		 * @param int            $current_post_id Current post ID.
-		 */
 		$item_ids = apply_filters( 'clr_elementor_related_item_ids', $item_ids, $current_post_id );
 
 		$related_post_ids = CLR_DB::get_published_post_ids_for_items( $item_ids, $current_post_id );
+
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+			error_log( 'CLR related post IDs: ' . wp_json_encode( $related_post_ids ) );
+		}
 
 		if ( empty( $related_post_ids ) ) {
 			self::force_empty_query( $query );
@@ -64,6 +83,7 @@ class CLR_Elementor_Related_Query {
 		$query->set( 'post__in', $related_post_ids );
 		$query->set( 'post__not_in', array( $current_post_id ) );
 		$query->set( 'orderby', 'post__in' );
+		$query->set( 'ignore_sticky_posts', true );
 	}
 
 	/**
@@ -95,11 +115,6 @@ class CLR_Elementor_Related_Query {
 	private static function get_query_post_types(): array {
 		$post_types = CLR_Metabox::get_supported_post_types();
 
-		/**
-		 * Filter post types included in Elementor related posts query.
-		 *
-		 * @param array<int, string> $post_types Post types.
-		 */
 		$post_types = apply_filters( 'clr_elementor_related_post_types', $post_types );
 
 		return array_values(
@@ -110,9 +125,9 @@ class CLR_Elementor_Related_Query {
 	}
 
 	/**
-	 * Force Elementor query to return no posts.
+	 * Force query to return no posts.
 	 *
-	 * @param WP_Query $query Elementor WP_Query instance.
+	 * @param WP_Query $query Query instance.
 	 * @return void
 	 */
 	private static function force_empty_query( WP_Query $query ): void {
